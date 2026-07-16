@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useEditorStore } from "@/lib/pdf/editor-store";
 import { AnnotationLayer } from "./annotation-layer";
 
@@ -13,7 +15,13 @@ export function PdfViewer({ pendingSignatureDataUrl, onSignaturePlaced }: Props)
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState({ width: 0, height: 0 });
+  const [zoom, setZoom] = useState(1);
   const { originalBytes, activePageIndex, pageRotations } = useEditorStore();
+
+  // Reset zoom when a new file is loaded
+  useEffect(() => {
+    setZoom(1);
+  }, [originalBytes]);
 
   useEffect(() => {
     if (!originalBytes || !canvasRef.current) return;
@@ -31,9 +39,15 @@ export function PdfViewer({ pendingSignatureDataUrl, onSignaturePlaced }: Props)
       const page = await pdf.getPage(activePageIndex + 1);
       if (cancelled) return;
 
-      const containerWidth = containerRef.current?.clientWidth ?? 800;
+      const container = containerRef.current;
+      if (!container) return;
+
+      const availW = container.clientWidth - 48;
+      const availH = container.clientHeight - 48;
+
       const viewport = page.getViewport({ scale: 1 });
-      const scale = (containerWidth - 48) / viewport.width;
+      const fitScale = Math.min(availW / viewport.width, availH / viewport.height);
+      const scale = fitScale * zoom;
       const scaledViewport = page.getViewport({ scale });
 
       const canvas = canvasRef.current;
@@ -55,12 +69,15 @@ export function PdfViewer({ pendingSignatureDataUrl, onSignaturePlaced }: Props)
 
     render().catch(console.error);
     return () => { cancelled = true; };
-  }, [originalBytes, activePageIndex, pageRotations]);
+  }, [originalBytes, activePageIndex, pageRotations, zoom]);
+
+  const changeZoom = (delta: number) =>
+    setZoom((z) => Math.min(4, Math.max(0.25, Math.round((z + delta) * 100) / 100)));
 
   return (
     <div
       ref={containerRef}
-      className="relative flex flex-1 flex-col items-center overflow-auto bg-muted/40 p-6"
+      className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-muted/40 p-6"
     >
       <div className="relative shadow-xl">
         <canvas ref={canvasRef} className="block" />
@@ -73,6 +90,21 @@ export function PdfViewer({ pendingSignatureDataUrl, onSignaturePlaced }: Props)
             onSignaturePlaced={onSignaturePlaced}
           />
         )}
+      </div>
+
+      <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg border bg-card px-2 py-1 shadow z-10">
+        <Button variant="ghost" size="sm" className="size-7 p-0" onClick={() => changeZoom(-0.25)}>
+          <ZoomOut className="size-4" />
+        </Button>
+        <span className="w-12 text-center text-xs tabular-nums">
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button variant="ghost" size="sm" className="size-7 p-0" onClick={() => changeZoom(0.25)}>
+          <ZoomIn className="size-4" />
+        </Button>
+        <Button variant="ghost" size="sm" className="size-7 p-0" title="Adapter à la page" onClick={() => setZoom(1)}>
+          <Maximize2 className="size-3.5" />
+        </Button>
       </div>
     </div>
   );

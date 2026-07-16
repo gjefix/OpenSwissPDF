@@ -45,13 +45,20 @@ async function embedText(
   ann: TextAnnotation,
   pageHeight: number
 ) {
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  page.drawText(ann.content, {
-    x: ann.x,
-    y: pageHeight - ann.y - ann.fontSize,
-    size: ann.fontSize,
-    font,
-    color: hexToRgb(ann.color),
+  let fontName = StandardFonts.Helvetica;
+  if (ann.bold && ann.italic) fontName = StandardFonts.HelveticaBoldOblique;
+  else if (ann.bold) fontName = StandardFonts.HelveticaBold;
+  else if (ann.italic) fontName = StandardFonts.HelveticaOblique;
+  const font = await pdfDoc.embedFont(fontName);
+  const lines = ann.content.split("\n");
+  lines.forEach((line, i) => {
+    page.drawText(line, {
+      x: ann.x,
+      y: pageHeight - ann.y - ann.fontSize - i * ann.fontSize * 1.3,
+      size: ann.fontSize,
+      font,
+      color: hexToRgb(ann.color),
+    });
   });
 }
 

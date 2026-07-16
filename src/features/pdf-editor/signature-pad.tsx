@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import SignatureCanvas from "react-signature-canvas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,8 +19,16 @@ const scriptFonts = [
 
 export function SignaturePad({ onSignature }: Props) {
   const sigRef = useRef<SignatureCanvas>(null);
+  const drawContainerRef = useRef<HTMLDivElement>(null);
+  const [canvasWidth, setCanvasWidth] = useState(0);
   const [typedText, setTypedText] = useState("");
   const [selectedFont, setSelectedFont] = useState(scriptFonts[0].value);
+
+  useEffect(() => {
+    if (drawContainerRef.current) {
+      setCanvasWidth(drawContainerRef.current.clientWidth);
+    }
+  }, []);
 
   const handleDrawn = () => {
     if (!sigRef.current || sigRef.current.isEmpty()) return;
@@ -60,12 +68,14 @@ export function SignaturePad({ onSignature }: Props) {
       </TabsList>
 
       <TabsContent value="draw" className="space-y-3">
-        <div className="rounded-lg border bg-white overflow-hidden">
-          <SignatureCanvas
-            ref={sigRef}
-            penColor="black"
-            canvasProps={{ width: 380, height: 120, className: "w-full" }}
-          />
+        <div ref={drawContainerRef} className="rounded-lg border bg-white overflow-hidden" style={{ minHeight: 120 }}>
+          {canvasWidth > 0 && (
+            <SignatureCanvas
+              ref={sigRef}
+              penColor="black"
+              canvasProps={{ width: canvasWidth, height: 120 }}
+            />
+          )}
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => sigRef.current?.clear()}>

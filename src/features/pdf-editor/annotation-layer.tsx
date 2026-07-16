@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEditorStore } from "@/lib/pdf/editor-store";
 import type { Annotation } from "@/lib/pdf/types";
+import { InlineTextEditor, type TextStyle } from "./inline-text-editor";
 
 type DragState = {
   annotationId: string;
@@ -26,6 +27,13 @@ type ResizeState = {
 type DrawState = {
   startX: number;
   startY: number;
+};
+
+type EditingState = {
+  id?: string;
+  x: number;
+  y: number;
+  style: TextStyle;
 };
 
 type Props = {
@@ -51,6 +59,7 @@ export function AnnotationLayer({
   const resizeRef = useRef<ResizeState | null>(null);
   const drawRef = useRef<DrawState | null>(null);
   const [drawing, setDrawing] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [editing, setEditing] = useState<EditingState | null>(null);
 
   const pageAnnotations = annotations.filter((a) => a.pageIndex === pageIndex);
 
@@ -58,12 +67,49 @@ export function AnnotationLayer({
     (e: React.MouseEvent | MouseEvent) => {
       const rect = layerRef.current!.getBoundingClientRect();
       return {
-        x: ((e as MouseEvent).clientX - rect.left),
-        y: ((e as MouseEvent).clientY - rect.top),
+        x: (e as MouseEvent).clientX - rect.left,
+        y: (e as MouseEvent).clientY - rect.top,
       };
     },
     []
   );
+
+  const confirmTextEdit = useCallback(
+    (style: TextStyle) => {
+      if (!editing) return;
+      if (style.content.trim()) {
+        if (editing.id) {
+          updateAnnotation(editing.id, {
+            content: style.content,
+            fontSize: style.fontSize,
+            bold: style.bold,
+            italic: style.italic,
+            color: style.color,
+          });
+        } else {
+          addAnnotation({
+            type: "text",
+            id: nanoid(),
+            pageIndex,
+            x: editing.x,
+            y: editing.y,
+            content: style.content,
+            fontSize: style.fontSize,
+            fontFamily: "Helvetica",
+            color: style.color,
+            bold: style.bold,
+            italic: style.italic,
+          });
+        }
+      } else if (editing.id) {
+        removeAnnotation(editing.id);
+      }
+      setEditing(null);
+    },
+    [editing, addAnnotation, updateAnnotation, removeAnnotation, pageIndex]
+  );
+
+  const cancelTextEdit = useCallback(() => setEditing(null), []);
 
   const handleLayerMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -158,20 +204,11 @@ export function AnnotationLayer({
       }
 
       if (activeTool === "text") {
-        const text = prompt("Entrez votre texte :");
-        if (text) {
-          addAnnotation({
-            type: "text",
-            id: nanoid(),
-            pageIndex,
-            x: pos.x,
-            y: pos.y,
-            content: text,
-            fontSize: 14,
-            fontFamily: "Helvetica",
-            color: "#000000",
-          });
-        }
+        setEditing({
+          x: pos.x,
+          y: pos.y,
+          style: { content: "", fontSize: 14, bold: false, italic: false, color: "#000000" },
+        });
       }
     },
     [activeTool, addAnnotation, getRelativePos, pageIndex, pendingSignatureDataUrl, onSignaturePlaced]
@@ -253,6 +290,9 @@ export function AnnotationLayer({
       ? "cursor-text"
       : "cursor-crosshair";
 
+  // Toolbar height offset so the text area aligns with the click position
+  const TOOLBAR_H = 32;
+
   return (
     <div
       ref={layerRef}
@@ -261,10 +301,13 @@ export function AnnotationLayer({
       onMouseDown={handleLayerMouseDown}
     >
       {pageAnnotations.map((ann) => {
+        const isBeingEdited = editing?.id === ann.id;
+        if (isBeingEdited) return null;
+
         const x = ann.x;
         const y = ann.y;
-        const w = "width" in ann ? ann.width : 80;
-        const h = "height" in ann ? ann.height : 30;
+        const w = "width" in ann ? ann.width : undefined;
+        const h = "height" in ann ? ann.height : undefined;
 
         return (
           <div
@@ -273,24 +316,50 @@ export function AnnotationLayer({
               "absolute group",
               activeTool === "select" && "cursor-move"
             )}
-            style={{ left: x, top: y, width: w, height: h }}
+            style={{
+              left: x,
+              top: y,
+              width: ann.type === "text" ? "auto" : w,
+              height: ann.type === "text" ? "auto" : h,
+            }}
             onMouseDown={(e) => startDrag(e, ann)}
+            onDoubleClick={(e) => {
+              if (ann.type === "text") {
+                e.stopPropagation();
+                setEditing({
+                  id: ann.id,
+                  x: ann.x,
+                  y: ann.y,
+                  style: {
+                    content: ann.content,
+                    fontSize: ann.fontSize,
+                    bold: ann.bold ?? false,
+                    italic: ann.italic ?? false,
+                    color: ann.color,
+                  },
+                });
+              }
+            }}
           >
             {ann.type === "signature" && (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={ann.dataUrl}
                 alt="signature"
-                className="w-full h-full object-contain pointer-events-none"
+                className="pointer-events-none"
+                style={{ width: w, height: h, objectFit: "contain" }}
               />
             )}
             {ann.type === "text" && (
               <span
-                className="whitespace-nowrap pointer-events-none"
+                className="whitespace-pre-wrap pointer-events-none block"
                 style={{
                   fontSize: ann.fontSize,
                   color: ann.color,
                   fontFamily: ann.fontFamily,
+                  fontWeight: ann.bold ? "bold" : "normal",
+                  fontStyle: ann.italic ? "italic" : "normal",
+                  lineHeight: 1.4,
                 }}
               >
                 {ann.content}
@@ -298,8 +367,10 @@ export function AnnotationLayer({
             )}
             {ann.type === "shape" && (
               <div
-                className="w-full h-full pointer-events-none"
+                className="pointer-events-none"
                 style={{
+                  width: w,
+                  height: h,
                   border: `${ann.strokeWidth}px solid ${ann.color}`,
                   borderRadius: ann.shapeType === "circle" ? "50%" : 0,
                   background: ann.fill ? ann.fill + "50" : "transparent",
@@ -308,8 +379,8 @@ export function AnnotationLayer({
             )}
             {ann.type === "highlight" && (
               <div
-                className="w-full h-full pointer-events-none"
-                style={{ background: ann.color, opacity: 0.35 }}
+                className="pointer-events-none"
+                style={{ width: w, height: h, background: ann.color, opacity: 0.35 }}
               />
             )}
 
@@ -325,15 +396,34 @@ export function AnnotationLayer({
                   <X className="size-3" />
                 </button>
 
-                <div
-                  className="absolute -bottom-1 -right-1 size-3 cursor-se-resize rounded-sm bg-primary opacity-0 group-hover:opacity-100 transition-opacity"
-                  onMouseDown={(e) => startResize(e, ann)}
-                />
+                {ann.type !== "text" && (
+                  <div
+                    className="absolute -bottom-1 -right-1 size-3 cursor-se-resize rounded-sm bg-primary opacity-0 group-hover:opacity-100 transition-opacity"
+                    onMouseDown={(e) => startResize(e, ann)}
+                  />
+                )}
               </>
             )}
           </div>
         );
       })}
+
+      {/* Inline text editor */}
+      {editing && (
+        <div
+          className="absolute z-20"
+          style={{
+            left: editing.x,
+            top: Math.max(0, editing.y - TOOLBAR_H),
+          }}
+        >
+          <InlineTextEditor
+            initialStyle={editing.style}
+            onConfirm={confirmTextEdit}
+            onCancel={cancelTextEdit}
+          />
+        </div>
+      )}
 
       {drawing && (
         <div

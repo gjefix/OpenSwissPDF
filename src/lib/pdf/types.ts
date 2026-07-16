@@ -19,6 +19,8 @@ export type TextAnnotation = {
   fontSize: number;
   fontFamily: string;
   color: string;
+  bold?: boolean;
+  italic?: boolean;
 };
 
 export type ShapeAnnotation = {
